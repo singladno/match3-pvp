@@ -167,37 +167,23 @@ public class ColyseusConnector : MonoBehaviour {
         matchedIndices = new int[m.removed];
         int matchIndex = 0;
 
-        // For cascading waves, we need to compare against the current board state
-        // For the first wave, use boardBeforeAIMove; for subsequent waves, use current board
-        int[] currentBoardState = boardView.GetCurrentBoardState();
+        // For AI moves, we need to be more careful about board comparison
+        // The server should always send removedIndices, but if not, we'll use a different approach
+        Debug.LogWarning($"[NET] Server didn't send removedIndices for AI wave {m.wave} - this shouldn't happen!");
 
-        // Find tiles that exist in the current board but are removed in the new board
-        for (int i = 0; i < currentBoardState.Length && matchIndex < m.removed; i++)
+        // For now, let's use a simple approach: find tiles that are -1 in the new board
+        // This means they were removed in this wave
+        for (int i = 0; i < m.boardColors.Length && matchIndex < m.removed; i++)
         {
-          if (currentBoardState[i] >= 0 && (i >= m.boardColors.Length || m.boardColors[i] < 0))
+          if (m.boardColors[i] < 0) // Tile was removed (set to -1)
           {
-            // This tile existed in current board but is removed in new board
             matchedIndices[matchIndex] = i;
             matchIndex++;
+            Debug.Log($"[NET] Found removed tile at index {i} (coordinates: {i % w}, {i / w})");
           }
         }
 
-        // If we didn't find enough removed tiles, look for tiles that changed color
-        if (matchIndex < m.removed)
-        {
-          for (int i = 0; i < currentBoardState.Length && matchIndex < m.removed; i++)
-          {
-            if (currentBoardState[i] >= 0 && i < m.boardColors.Length &&
-                currentBoardState[i] != m.boardColors[i] && m.boardColors[i] >= 0)
-            {
-              // This tile changed color (it was part of a match)
-              matchedIndices[matchIndex] = i;
-              matchIndex++;
-            }
-          }
-        }
-
-        Debug.Log($"[NET] Board comparison for AI wave {m.wave}: Found {matchIndex} matched tiles: [{string.Join(", ", matchedIndices)}]");
+        Debug.Log($"[NET] Simple removal detection for AI wave {m.wave}: Found {matchIndex} removed tiles: [{string.Join(", ", matchedIndices)}]");
       }
 
       // Store the new board data for later

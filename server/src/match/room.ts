@@ -388,12 +388,24 @@ export class MatchRoom extends Colyseus.Room {
       const waveColors = flattenColors(this.board, cfg.size);
       const waveSpecials = flattenSpecials(this.board, cfg.size);
       const waveHash = boardHash(waveColors, cfg.size.w, cfg.size.h);
-      
-      console.log(`[AI] BoardUpdate wave=${i + 1} removed=${wave.removed.length} specials=${wave.createdSpecials.length} totalScoreDelta=${wave.scoreDelta} hash=${waveHash}`);
-      
+
+      console.log(
+        `[AI] BoardUpdate wave=${i + 1} removed=${
+          wave.removed.length
+        } specials=${wave.createdSpecials.length} totalScoreDelta=${
+          wave.scoreDelta
+        } hash=${waveHash}`
+      );
+
+      // Convert coordinates to flat indices
+      const removedIndices = wave.removed.map(
+        (coord: any) => coord.y * cfg.size.w + coord.x
+      );
+
       this.broadcast("BoardUpdate", {
         wave: i + 1,
         removed: wave.removed.length,
+        removedIndices: removedIndices, // Send the actual indices of removed tiles
         specials: wave.createdSpecials.length,
         totalScoreDelta: wave.scoreDelta,
         boardColors: waveColors,
