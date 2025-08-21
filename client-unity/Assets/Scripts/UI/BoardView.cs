@@ -1073,15 +1073,53 @@ public class BoardView : MonoBehaviour {
       }
     }
     yield return new WaitForSeconds(0.3f);
-    
-    // Step 2: Fade out matched tiles
+
+    // Step 2: Smooth fade out matched tiles
+    Debug.Log("[UI] SimpleTileSwapAnimation: Step 2 - Smooth fade out");
+    float fadeDuration = 0.6f; // Longer fade duration for smoother effect
+    float elapsed = 0f;
+
+    // Store original colors for smooth fade
+    Color[] originalColors = new Color[matchedIndices.Length];
+    for (int i = 0; i < matchedIndices.Length; i++)
+    {
+      int index = matchedIndices[i];
+      if (index >= 0 && index < tiles.Length && tiles[index] != null)
+      {
+        originalColors[i] = tiles[index].color;
+      }
+    }
+
+    // Smooth fade out animation
+    while (elapsed < fadeDuration)
+    {
+      float progress = elapsed / fadeDuration;
+      float smoothProgress = Mathf.SmoothStep(0f, 1f, progress);
+
+      for (int i = 0; i < matchedIndices.Length; i++)
+      {
+        int index = matchedIndices[i];
+        if (index >= 0 && index < tiles.Length && tiles[index] != null)
+        {
+          Color originalColor = originalColors[i];
+          float newAlpha = Mathf.Lerp(1f, 0f, smoothProgress);
+          tiles[index].color = new Color(originalColor.r, originalColor.g, originalColor.b, newAlpha);
+        }
+      }
+
+      elapsed += Time.deltaTime;
+      yield return null;
+    }
+
+    // Ensure tiles are completely transparent
     foreach (int index in matchedIndices) {
       if (index >= 0 && index < tiles.Length && tiles[index] != null) {
         Color currentColor = tiles[index].color;
         tiles[index].color = new Color(currentColor.r, currentColor.g, currentColor.b, 0f);
       }
     }
-    yield return new WaitForSeconds(0.2f);
+
+    yield return new WaitForSeconds(0.1f); // Brief pause after fade
 
     // Step 3: Update board with new colors AFTER animation completes
     // Always use the pending data to ensure proper timing
@@ -1682,7 +1720,8 @@ public class BoardView : MonoBehaviour {
   }
 
   // Call this after animation completes to update the board with falling animation
-  private void UpdateBoardAfterAnimation() {
+  public void UpdateBoardAfterAnimation()
+  {
     Debug.Log("[UI] UpdateBoardAfterAnimation called - pendingNewColors is " + (pendingNewColors != null ? "not null" : "null"));
     if (pendingNewColors != null) {
       Debug.Log("[UI] Starting AnimateTilesFalling coroutine");

@@ -123,9 +123,9 @@ public class ColyseusConnector : MonoBehaviour {
 
     Debug.Log($"[NET] OnBoardUpdate received: removed={m.removed}, wave={m.wave}, isMyTurn={isMyTurn}, hasStoredSwap={boardBeforeSwap != null}");
 
-    // Only animate if this is the first wave of a move (wave == 1)
-    // This prevents excessive animations during cascading matches
-    bool shouldAnimate = m.wave == 1 && m.removed > 0;
+    // For AI moves, animate all waves; for player moves, only animate the first wave
+    // This allows cascading AI animations to show each wave separately
+    bool shouldAnimate = m.removed > 0 && (isMyTurn ? m.wave == 1 : true);
 
     // Variables for AI swap animation
     Vector2Int? aiSwapA = null;
@@ -167,12 +167,16 @@ public class ColyseusConnector : MonoBehaviour {
         matchedIndices = new int[m.removed];
         int matchIndex = 0;
 
-        // Find tiles that exist in the old board but are removed in the new board
-        for (int i = 0; i < boardBeforeAIMove.Length && matchIndex < m.removed; i++)
+        // For cascading waves, we need to compare against the current board state
+        // For the first wave, use boardBeforeAIMove; for subsequent waves, use current board
+        int[] currentBoardState = boardView.GetCurrentBoardState();
+
+        // Find tiles that exist in the current board but are removed in the new board
+        for (int i = 0; i < currentBoardState.Length && matchIndex < m.removed; i++)
         {
-          if (boardBeforeAIMove[i] >= 0 && (i >= m.boardColors.Length || m.boardColors[i] < 0))
+          if (currentBoardState[i] >= 0 && (i >= m.boardColors.Length || m.boardColors[i] < 0))
           {
-            // This tile existed in old board but is removed in new board
+            // This tile existed in current board but is removed in new board
             matchedIndices[matchIndex] = i;
             matchIndex++;
           }
@@ -181,10 +185,10 @@ public class ColyseusConnector : MonoBehaviour {
         // If we didn't find enough removed tiles, look for tiles that changed color
         if (matchIndex < m.removed)
         {
-          for (int i = 0; i < boardBeforeAIMove.Length && matchIndex < m.removed; i++)
+          for (int i = 0; i < currentBoardState.Length && matchIndex < m.removed; i++)
           {
-            if (boardBeforeAIMove[i] >= 0 && i < m.boardColors.Length &&
-                boardBeforeAIMove[i] != m.boardColors[i] && m.boardColors[i] >= 0)
+            if (currentBoardState[i] >= 0 && i < m.boardColors.Length &&
+                currentBoardState[i] != m.boardColors[i] && m.boardColors[i] >= 0)
             {
               // This tile changed color (it was part of a match)
               matchedIndices[matchIndex] = i;
@@ -193,21 +197,23 @@ public class ColyseusConnector : MonoBehaviour {
           }
         }
 
-        Debug.Log($"[NET] Board comparison for AI: Found {matchIndex} matched tiles: [{string.Join(", ", matchedIndices)}]");
+        Debug.Log($"[NET] Board comparison for AI wave {m.wave}: Found {matchIndex} matched tiles: [{string.Join(", ", matchedIndices)}]");
       }
 
       // Store the new board data for later
       boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
 
-      // If we detected a swap, show the swap animation first
-      if (aiSwapA.HasValue && aiSwapB.HasValue)
+      // For AI moves, show swap animation only for the first wave
+      // Subsequent waves will only show match removal animation
+      if (aiSwapA.HasValue && aiSwapB.HasValue && m.wave == 1)
       {
-        Debug.Log($"[NET] Showing AI swap animation: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
+        Debug.Log($"[NET] Showing AI swap animation for wave {m.wave}: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
         boardView.AnimateAISwap(aiSwapA.Value, aiSwapB.Value, matchedIndices);
       }
       else
       {
-        // Fallback to just showing the match removal animation
+        // For subsequent waves or when no swap coordinates, show match removal animation
+        Debug.Log($"[NET] Showing match removal animation for wave {m.wave}");
         boardView.AnimateTileSwap(matchedIndices);
       }
 
@@ -322,11 +328,17 @@ public class ColyseusConnector : MonoBehaviour {
     
     Debug.Log($"[NET] OnMoveSummary received: waves={m.waves}, totalRemoved={m.totalRemoved}");
 
-    // Don't update the board here - let the animation system handle it
-    // The board will be updated after the animation completes
-    if (boardView) {
-      // Store the final board data for the animation to use
+    // Store the final board data and trigger board update if no animations are running
+    if (boardView)
+    {
       boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
+
+      // If no animations are running, update the board immediately
+      if (!boardView.IsAnimating())
+      {
+        Debug.Log("[NET] No animations running, updating board immediately from MoveSummary");
+        boardView.UpdateBoardAfterAnimation();
+      }
     }
     
     UpdateScore(m.score);
