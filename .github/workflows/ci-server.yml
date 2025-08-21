@@ -1,0 +1,23 @@
+name: CI Server
+on:
+  push:
+    paths: ["server/**", ".github/workflows/ci-server.yml"]
+  pull_request:
+    paths: ["server/**"]
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install pnpm
+        run: npm i -g pnpm
+      - name: Install deps
+        run: pnpm -C server i
+      - name: Lint
+        run: pnpm -C server lint
+      - name: Test
+        run: pnpm -C server test
+      - name: Build
+        run: pnpm -C server build

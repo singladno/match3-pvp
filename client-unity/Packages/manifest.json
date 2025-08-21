@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "io.colyseus.sdk": "https://github.com/colyseus/colyseus-unity3d.git#upm",
+    "com.unity.ugui": "1.0.0",
+    "com.unity.test-framework": "1.3.9",
+    "com.unity.modules.unitywebrequest": "1.0.0"
+  }
+}

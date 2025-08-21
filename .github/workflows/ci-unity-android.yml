@@ -1,0 +1,27 @@
+name: CI Unity Android
+on:
+  workflow_dispatch:
+  push:
+    paths: ["client-unity/**", ".github/workflows/ci-unity-android.yml"]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: game-ci/unity-builder@v4
+        if: ${{ secrets.UNITY_LICENSE != '' }}
+        with:
+          unityVersion: 2022.3.41f1
+          targetPlatform: Android
+          projectPath: client-unity
+          androidKeystoreName: user.keystore
+          androidKeystorePass: ${{ secrets.KS_PASS }}
+          androidKeyaliasName: release
+          androidKeyaliasPass: ${{ secrets.KA_PASS }}
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aab
+          path: client-unity/build/*.aab

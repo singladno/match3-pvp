@@ -1,0 +1,49 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3a8ad5e1eb93a482abcc092464611d53, type: 3}
+  m_Name: TileSpriteManager
+  m_EditorClassIdentifier: 
+  redTileSprite: {fileID: 21300000, guid: c4768e4517e1844929da2c52c90581cd, type: 3}
+  blueTileSprite: {fileID: 21300000, guid: bb54cd566560b40f6bdd4b7b13c803d0, type: 3}
+  greenTileSprite: {fileID: 21300000, guid: ff2e3e8880b804edcb5c58b846e2f07e, type: 3}
+  yellowTileSprite: {fileID: 21300000, guid: 2c6ffffe4bccf4d41830622864c410d3, type: 3}
+  purpleTileSprite: {fileID: 21300000, guid: d66456ea0610a494e8f2f9e2d7487bc5, type: 3}
+  rowSpecialSprite: {fileID: 21300000, guid: f601454f5606b446796c2310dc923d6a, type: 3}
+  colSpecialSprite: {fileID: 21300000, guid: 84b8e3b8d55694f19a83bda744c86806, type: 3}
+  bombSpecialSprite: {fileID: 21300000, guid: 218e95e7a75ea4ad4a75ec4e60edf450, type: 3}
+  rainbowSpecialSprite: {fileID: 21300000, guid: 4abe02ceb573b40caa701f5443b5af35, type: 3}
+  effectDuration: 0.5
+  waveDelay: 0.3
+  effectCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4

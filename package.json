@@ -1,0 +1,14 @@
+{
+  "name": "match3-pvp",
+  "private": true,
+  "packageManager": "pnpm@9.6.0",
+  "workspaces": [
+    "server",
+    "sim-ts"
+  ],
+  "scripts": {
+    "postinstall": "echo '✔ Workspaces ready'",
+    "build": "pnpm -C sim-ts build",
+    "start": "pnpm -C server start"
+  }
+}
