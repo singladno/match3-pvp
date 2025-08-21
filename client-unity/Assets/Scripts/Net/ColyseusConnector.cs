@@ -91,6 +91,7 @@ public class ColyseusConnector : MonoBehaviour {
   void OnTurnStart(TurnStartMsg m) {
     bool myTurn = (m.player == mySeat);
     isMyTurn = myTurn;
+    Debug.Log($"[NET] TurnStart: player={m.player}, mySeat={mySeat}, isMyTurn={isMyTurn}");
     SetStatus(myTurn ? "Your turn" : "AI's turn");
   }
 
@@ -119,22 +120,154 @@ public class ColyseusConnector : MonoBehaviour {
   void OnBoardUpdate(BoardUpdateMsg m) {
     w = m.size.w; h = m.size.h;
     currentBoardHash = m.hash;
-    
-    Debug.Log($"[NET] OnBoardUpdate received: removed={m.removed}, wave={m.wave}");
-    
-    // For now, let's simulate matched indices based on the wave number
-    // In a real implementation, the server would send the actual matched indices
-    if (boardView && m.removed > 0) {
-      Debug.Log($"[NET] Using new animation system for {m.removed} removed tiles");
-      
+
+    Debug.Log($"[NET] OnBoardUpdate received: removed={m.removed}, wave={m.wave}, isMyTurn={isMyTurn}, hasStoredSwap={boardBeforeSwap != null}");
+
+    // Only animate if this is the first wave of a move (wave == 1)
+    // This prevents excessive animations during cascading matches
+    bool shouldAnimate = m.wave == 1 && m.removed > 0;
+
+    // For AI moves, we need to show the swap animation too
+    // Since we don't know the exact swap coordinates, we'll simulate the swap effect
+    // AI moves are detected when we have removed tiles but no stored swap data
+    // OR when we're not in our turn (AI's turn)
+    if (boardView && shouldAnimate && (boardBeforeSwap == null || !isMyTurn))
+    {
+      Debug.Log($"[NET] AI move detected - showing swap animation for {m.removed} removed tiles (wave {m.wave})");
+
+      // Store the current board state before the AI move
+      int[] boardBeforeAIMove = boardView.GetCurrentBoardState();
+
+      // First, try to detect which tiles were swapped by comparing board states
+      Vector2Int? aiSwapA = null;
+      Vector2Int? aiSwapB = null;
+
+      // Look for exactly two tiles that changed positions (swapped)
+      List<Vector2Int> changedTiles = new List<Vector2Int>();
+      for (int y = 0; y < h; y++)
+      {
+        for (int x = 0; x < w; x++)
+        {
+          int index = y * w + x;
+          if (index < boardBeforeAIMove.Length && index < m.boardColors.Length)
+          {
+            if (boardBeforeAIMove[index] >= 0 && m.boardColors[index] >= 0 &&
+                boardBeforeAIMove[index] != m.boardColors[index])
+            {
+              // This tile changed color - it might be part of a swap
+              changedTiles.Add(new Vector2Int(x, y));
+            }
+          }
+        }
+      }
+
+      // If we found exactly 2 changed tiles, they were likely swapped
+      if (changedTiles.Count == 2)
+      {
+        aiSwapA = changedTiles[0];
+        aiSwapB = changedTiles[1];
+
+        // Verify they are adjacent (valid swap)
+        int dx = Mathf.Abs(aiSwapA.Value.x - aiSwapB.Value.x);
+        int dy = Mathf.Abs(aiSwapA.Value.y - aiSwapB.Value.y);
+        bool isAdjacent = (dx == 1 && dy == 0) || (dx == 0 && dy == 1);
+
+        if (isAdjacent)
+        {
+          Debug.Log($"[NET] AI swap detected: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
+        }
+        else
+        {
+          Debug.Log($"[NET] AI swap detected but tiles are not adjacent - ignoring");
+          aiSwapA = null;
+          aiSwapB = null;
+        }
+      }
+      else
+      {
+        Debug.Log($"[NET] Could not detect AI swap - found {changedTiles.Count} changed tiles");
+      }
+
+      // Use the actual removed indices from the server if available
+      int[] matchedIndices = m.removedIndices ?? new int[0];
+
+      Debug.Log($"[NET] Server sent {matchedIndices.Length} removed indices: [{string.Join(", ", matchedIndices)}]");
+      Debug.Log($"[NET] m.removedIndices is null: {m.removedIndices == null}");
+
+      // If server didn't send removedIndices, use the stored board state to find matched tiles
+      if (matchedIndices.Length == 0)
+      {
+        Debug.Log("[NET] No removedIndices from server, using board comparison approach for AI move");
+        matchedIndices = new int[m.removed];
+        int matchIndex = 0;
+
+        // Find tiles that exist in the old board but are removed in the new board
+        for (int i = 0; i < boardBeforeAIMove.Length && matchIndex < m.removed; i++)
+        {
+          if (boardBeforeAIMove[i] >= 0 && (i >= m.boardColors.Length || m.boardColors[i] < 0))
+          {
+            // This tile existed in old board but is removed in new board
+            matchedIndices[matchIndex] = i;
+            matchIndex++;
+          }
+        }
+
+        // If we didn't find enough removed tiles, look for tiles that changed color
+        if (matchIndex < m.removed)
+        {
+          for (int i = 0; i < boardBeforeAIMove.Length && matchIndex < m.removed; i++)
+          {
+            if (boardBeforeAIMove[i] >= 0 && i < m.boardColors.Length &&
+                boardBeforeAIMove[i] != m.boardColors[i] && m.boardColors[i] >= 0)
+            {
+              // This tile changed color (it was part of a match)
+              matchedIndices[matchIndex] = i;
+              matchIndex++;
+            }
+          }
+        }
+
+        Debug.Log($"[NET] Board comparison for AI: Found {matchIndex} matched tiles: [{string.Join(", ", matchedIndices)}]");
+      }
+
+      // Store the new board data for later
+      boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
+
+      // If we detected a swap, show the swap animation first
+      if (aiSwapA.HasValue && aiSwapB.HasValue)
+      {
+        Debug.Log($"[NET] Showing AI swap animation: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
+        boardView.AnimateAISwap(aiSwapA.Value, aiSwapB.Value, matchedIndices);
+      }
+      else
+      {
+        // Fallback to just showing the match removal animation
+        boardView.AnimateTileSwap(matchedIndices);
+      }
+
+      // Clear the stored swap data after the first wave
+      boardBeforeSwap = null;
+      lastSwapA = null;
+      lastSwapB = null;
+
+      // Don't update the board immediately - let the animation handle the final state
+      return; // Exit early, don't call SetBoardWithWave
+    }
+
+    // For player moves (when we have stored swap data from drag and drop)
+    if (boardView && shouldAnimate && boardBeforeSwap != null)
+    {
+      Debug.Log($"[NET] Player move - using stored swap data for {m.removed} removed tiles (wave {m.wave})");
+
       // Use the actual removed indices from the server if available
       int[] matchedIndices = m.removedIndices ?? new int[0];
       
       Debug.Log($"[NET] Server sent {matchedIndices.Length} removed indices: [{string.Join(", ", matchedIndices)}]");
       Debug.Log($"[NET] m.removedIndices is null: {m.removedIndices == null}");
-      
+
       // If server didn't send removedIndices, use the stored board state to find matched tiles
-      if (matchedIndices.Length == 0 && boardBeforeSwap != null) {
+      if (matchedIndices.Length == 0)
+      {
         Debug.Log("[NET] No removedIndices from server, using board comparison approach");
         matchedIndices = new int[m.removed];
         int matchIndex = 0;
@@ -171,13 +304,30 @@ public class ColyseusConnector : MonoBehaviour {
       
       // Start the fade animation for matched tiles first
       boardView.AnimateTileSwap(matchedIndices);
-      
+
+      // Clear the stored swap data after the first wave
+      boardBeforeSwap = null;
+      lastSwapA = null;
+      lastSwapB = null;
+
       // Don't update the board immediately - let the animation handle the final state
       return; // Exit early, don't call SetBoardWithWave
     } else {
-      Debug.Log("[NET] Using immediate update (no removed tiles)");
-      // Fallback to immediate update for non-matches
-      if (boardView) boardView.SetBoardWithWave(m.boardColors, w, h, m.wave, m.boardSpecials);
+      Debug.Log($"[NET] Using immediate update (wave {m.wave}, removed {m.removed}, shouldAnimate {shouldAnimate})");
+      // Fallback to immediate update for non-matches or subsequent waves
+      // But don't update if animations are running
+      if (boardView)
+      {
+        if (!boardView.IsAnimating())
+        {
+          boardView.SetBoardWithWave(m.boardColors, w, h, m.wave, m.boardSpecials);
+        }
+        else
+        {
+          Debug.Log($"[NET] Animation running, storing board data for wave {m.wave}");
+          boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
+        }
+      }
     }
     
     // Note: Wave effects are now handled by the new animation system
@@ -196,17 +346,12 @@ public class ColyseusConnector : MonoBehaviour {
     currentBoardHash = m.hash;
     
     Debug.Log($"[NET] OnMoveSummary received: waves={m.waves}, totalRemoved={m.totalRemoved}");
-    
-    // Always ensure the board is updated, even if animation is running
-    // This is important for AI moves where the board might not be properly filled
+
+    // Don't update the board here - let the animation system handle it
+    // The board will be updated after the animation completes
     if (boardView) {
-      if (!boardView.IsAnimating()) {
-        // If no animation is running, update immediately
-        boardView.SetBoard(m.boardColors, w, h, m.boardSpecials);
-      } else {
-        // If animation is running, store the data for later
-        boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
-      }
+      // Store the final board data for the animation to use
+      boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
     }
     
     UpdateScore(m.score);
@@ -217,6 +362,22 @@ public class ColyseusConnector : MonoBehaviour {
     // Update turn status - simplified logic
     isMyTurn = !isMyTurn; // Toggle turn
     SetStatus(isMyTurn ? "Your turn!" : "AI's turn...");
+
+    // Add a small delay to ensure animations have time to start
+    StartCoroutine(DelayedBoardUpdate());
+  }
+
+  private System.Collections.IEnumerator DelayedBoardUpdate()
+  {
+    // Wait a short time to ensure animations have started
+    yield return new WaitForSeconds(0.1f);
+
+    // If no animations are running, update the board immediately
+    if (boardView && !boardView.IsAnimating())
+    {
+      Debug.Log("[NET] No animations running, updating board immediately");
+      // The board data should already be stored, so the animation system will handle it
+    }
   }
 
   void OnMatchStatus(MatchStatusMsg m) {

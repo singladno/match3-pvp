@@ -56,8 +56,7 @@ public class BoardView : MonoBehaviour {
   int w, h;
   Vector2Int? selA = null;
   private string lastBoardHash = "";
-  private bool isAnimating = false;
-  
+
   // Drag and drop variables
   private Vector2Int? dragStart = null;
   private Image draggedTile = null;
@@ -70,6 +69,41 @@ public class BoardView : MonoBehaviour {
   private Image neighborTile = null; // The tile that will be swapped
   private Vector3 neighborOriginalPosition; // Store neighbor's original position
   private Coroutine neighborSlideCoroutine = null; // Animation coroutine for neighbor sliding
+
+  // Animation queue to handle multiple animations
+  private Queue<AnimationRequest> animationQueue = new Queue<AnimationRequest>();
+  private bool isProcessingAnimationQueue = false;
+
+  // Class to represent an animation request
+  private class AnimationRequest
+  {
+    public int[] matchedIndices;
+    public int[] newColors;
+    public int[] newSpecials;
+    public Vector2Int? swapA;
+    public Vector2Int? swapB;
+    public bool isAISwap;
+
+    public AnimationRequest(int[] matchedIndices, int[] newColors, int[] newSpecials)
+    {
+      this.matchedIndices = matchedIndices;
+      this.newColors = newColors;
+      this.newSpecials = newSpecials;
+      this.swapA = null;
+      this.swapB = null;
+      this.isAISwap = false;
+    }
+
+    public AnimationRequest(int[] matchedIndices, int[] newColors, int[] newSpecials, Vector2Int swapA, Vector2Int swapB)
+    {
+      this.matchedIndices = matchedIndices;
+      this.newColors = newColors;
+      this.newSpecials = newSpecials;
+      this.swapA = swapA;
+      this.swapB = swapB;
+      this.isAISwap = true;
+    }
+  }
 
   void EnsureGrid(int W, int H) {
     if (tiles != null && w==W && h==H) return;
@@ -458,8 +492,9 @@ public class BoardView : MonoBehaviour {
   // Special tile effects methods
   public void PlaySpecialTileEffects(int[] removedIndices, int[] specialIndices, int waveNumber) {
     Debug.Log($"[UI] PlaySpecialTileEffects called: removed={removedIndices?.Length ?? 0}, specials={specialIndices?.Length ?? 0}, wave={waveNumber}");
-    
-    if (isAnimating) {
+
+    if (IsAnimating())
+    {
       Debug.Log("[UI] Already animating, skipping...");
       return;
     }
@@ -472,9 +507,8 @@ public class BoardView : MonoBehaviour {
     StartCoroutine(SpecialTileEffectsCoroutine(removedIndices, specialIndices, waveNumber));
   }
 
-  private IEnumerator SpecialTileEffectsCoroutine(int[] removedIndices, int[] specialIndices, int waveNumber) {
-    isAnimating = true;
-    
+  private IEnumerator SpecialTileEffectsCoroutine(int[] removedIndices, int[] specialIndices, int waveNumber)
+  {
     Debug.Log($"[UI] Playing wave {waveNumber} effects: {removedIndices?.Length ?? 0} removed, {specialIndices?.Length ?? 0} specials");
     
     // Step 1: Highlight special tiles that are being created
@@ -486,11 +520,9 @@ public class BoardView : MonoBehaviour {
     if (removedIndices != null && removedIndices.Length > 0) {
       yield return StartCoroutine(AnimateTileRemoval(removedIndices));
     }
-    
+
     // Step 3: Wait for wave delay
     yield return new WaitForSeconds(waveDelay);
-    
-    isAnimating = false;
   }
 
   private IEnumerator HighlightSpecialTiles(int[] specialIndices) {
@@ -654,16 +686,13 @@ public class BoardView : MonoBehaviour {
     StartCoroutine(SimpleWaveEffectCoroutine(waveNumber, removedCount, specialCount));
   }
 
-  private IEnumerator SimpleWaveEffectCoroutine(int waveNumber, int removedCount, int specialCount) {
-    isAnimating = true;
-    
+  private IEnumerator SimpleWaveEffectCoroutine(int waveNumber, int removedCount, int specialCount)
+  {
     // Simple wave indicator
     Debug.Log($"[UI] Wave {waveNumber} completed: {removedCount} tiles removed, {specialCount} specials created");
-    
+
     // Wait for wave delay
     yield return new WaitForSeconds(waveDelay);
-    
-    isAnimating = false;
   }
 
 
@@ -938,26 +967,107 @@ public class BoardView : MonoBehaviour {
 
   // Simple tile swap animation
   public void AnimateTileSwap(int[] matchedIndices) {
-    if (matchedIndices == null || matchedIndices.Length == 0) return;
-    if (isAnimating) return;
-    
-    StartCoroutine(SimpleTileSwapAnimation(matchedIndices));
+    if (matchedIndices == null || matchedIndices.Length == 0)
+    {
+      Debug.Log("[UI] AnimateTileSwap: No matched indices provided");
+      return;
+    }
+
+    // Create animation request with current pending data
+    AnimationRequest request = new AnimationRequest(
+      (int[])matchedIndices.Clone(),
+      pendingNewColors != null ? (int[])pendingNewColors.Clone() : null,
+      pendingNewSpecials != null ? (int[])pendingNewSpecials.Clone() : null
+    );
+
+    // Add to queue
+    animationQueue.Enqueue(request);
+    Debug.Log($"[UI] AnimateTileSwap: Queued animation for {matchedIndices.Length} matched tiles: [{string.Join(", ", matchedIndices)}] (Queue size: {animationQueue.Count})");
+
+    // Start processing queue if not already processing
+    if (!isProcessingAnimationQueue)
+    {
+      StartCoroutine(ProcessAnimationQueue());
+    }
+  }
+
+  // AI swap animation - shows the swap first, then the match removal
+  public void AnimateAISwap(Vector2Int a, Vector2Int b, int[] matchedIndices)
+  {
+    if (matchedIndices == null || matchedIndices.Length == 0)
+    {
+      Debug.Log("[UI] AnimateAISwap: No matched indices provided");
+      return;
+    }
+
+    Debug.Log($"[UI] AnimateAISwap: Starting AI swap animation from ({a.x},{a.y}) to ({b.x},{b.y}) for {matchedIndices.Length} matched tiles");
+
+    // Create animation request with current pending data and swap coordinates
+    AnimationRequest request = new AnimationRequest(
+      (int[])matchedIndices.Clone(),
+      pendingNewColors != null ? (int[])pendingNewColors.Clone() : null,
+      pendingNewSpecials != null ? (int[])pendingNewSpecials.Clone() : null,
+      a, b
+    );
+
+    // Add to queue
+    animationQueue.Enqueue(request);
+    Debug.Log($"[UI] AnimateAISwap: Queued AI swap animation (Queue size: {animationQueue.Count})");
+
+    // Start processing queue if not already processing
+    if (!isProcessingAnimationQueue)
+    {
+      StartCoroutine(ProcessAnimationQueue());
+    }
   }
 
   // Check if animation is currently running
   public bool IsAnimating() {
-    return isAnimating;
+    return isProcessingAnimationQueue || animationQueue.Count > 0;
   }
 
-  private IEnumerator SimpleTileSwapAnimation(int[] matchedIndices) {
-    isAnimating = true;
-    
+  private IEnumerator ProcessAnimationQueue()
+  {
+    isProcessingAnimationQueue = true;
+    Debug.Log($"[UI] ProcessAnimationQueue: Starting to process {animationQueue.Count} animations");
+
+    while (animationQueue.Count > 0)
+    {
+      AnimationRequest request = animationQueue.Dequeue();
+      Debug.Log($"[UI] ProcessAnimationQueue: Processing animation for {request.matchedIndices.Length} tiles (Queue remaining: {animationQueue.Count})");
+
+      // Process this animation
+      if (request.isAISwap && request.swapA.HasValue && request.swapB.HasValue)
+      {
+        // AI swap animation - show swap first, then match removal
+        yield return StartCoroutine(AISwapAnimation(request.swapA.Value, request.swapB.Value, request.matchedIndices, request.newColors, request.newSpecials));
+      }
+      else
+      {
+        // Regular match removal animation
+        yield return StartCoroutine(SimpleTileSwapAnimation(request.matchedIndices, request.newColors, request.newSpecials));
+      }
+
+      // Small delay between animations
+      yield return new WaitForSeconds(0.2f);
+    }
+
+    isProcessingAnimationQueue = false;
+    Debug.Log("[UI] ProcessAnimationQueue: Finished processing all animations");
+  }
+
+  private IEnumerator SimpleTileSwapAnimation(int[] matchedIndices, int[] newColors = null, int[] newSpecials = null)
+  {
+    Debug.Log($"[UI] SimpleTileSwapAnimation: Starting animation for {matchedIndices.Length} tiles");
+
     // Step 1: Highlight matched tiles briefly (make them brighter)
+    Debug.Log("[UI] SimpleTileSwapAnimation: Step 1 - Highlighting tiles");
     foreach (int index in matchedIndices) {
       if (index >= 0 && index < tiles.Length && tiles[index] != null) {
         // Make the tile brighter to highlight it
         Color currentColor = tiles[index].color;
         tiles[index].color = new Color(1f, 1f, 1f, currentColor.a);
+        Debug.Log($"[UI] SimpleTileSwapAnimation: Highlighted tile at index {index}");
       }
     }
     yield return new WaitForSeconds(0.3f);
@@ -970,14 +1080,146 @@ public class BoardView : MonoBehaviour {
       }
     }
     yield return new WaitForSeconds(0.2f);
-    
+
     // Step 3: Update board with new colors AFTER animation completes
+    // Always use the pending data to ensure proper timing
     UpdateBoardAfterAnimation();
-    
-    isAnimating = false;
   }
 
-  
+  private IEnumerator AISwapAnimation(Vector2Int a, Vector2Int b, int[] matchedIndices, int[] newColors = null, int[] newSpecials = null)
+  {
+    Debug.Log($"[UI] AISwapAnimation: Starting AI swap animation from ({a.x},{a.y}) to ({b.x},{b.y})");
+
+    // Step 1: Show the AI swap animation (like a player dragging)
+    yield return StartCoroutine(AnimateAITileSwap(a, b));
+
+    // Step 2: Wait a moment to show the swapped state
+    yield return new WaitForSeconds(0.3f);
+
+    // Step 3: Show the match removal animation
+    yield return StartCoroutine(SimpleTileSwapAnimation(matchedIndices, newColors, newSpecials));
+  }
+
+  private IEnumerator AnimateAITileSwap(Vector2Int a, Vector2Int b)
+  {
+    Debug.Log($"[UI] AnimateAITileSwap: Animating AI swap from ({a.x},{a.y}) to ({b.x},{b.y})");
+
+    int indexA = a.y * Width + a.x;
+    int indexB = b.y * Width + b.x;
+
+    if (indexA >= tiles.Length || indexB >= tiles.Length)
+    {
+      Debug.LogWarning("[UI] AnimateAITileSwap: Invalid tile indices");
+      yield break;
+    }
+
+    Image tileA = tiles[indexA];
+    Image tileB = tiles[indexB];
+
+    if (tileA == null || tileB == null)
+    {
+      Debug.LogWarning("[UI] AnimateAITileSwap: Null tile references");
+      yield break;
+    }
+
+    // Store original positions
+    Vector3 originalPosA = tileA.rectTransform.anchoredPosition;
+    Vector3 originalPosB = tileB.rectTransform.anchoredPosition;
+
+    // Create drag objects for the swap animation
+    GameObject dragObjectA = CreateDragObject(tileA, originalPosA);
+    GameObject dragObjectB = CreateDragObject(tileB, originalPosB);
+
+    // Animate the swap
+    float duration = 0.5f;
+    float elapsed = 0f;
+
+    while (elapsed < duration)
+    {
+      float progress = elapsed / duration;
+      float smoothProgress = Mathf.SmoothStep(0f, 1f, progress);
+
+      // Move tile A to position B
+      dragObjectA.GetComponent<RectTransform>().anchoredPosition =
+        Vector3.Lerp(originalPosA, originalPosB, smoothProgress);
+
+      // Move tile B to position A
+      dragObjectB.GetComponent<RectTransform>().anchoredPosition =
+        Vector3.Lerp(originalPosB, originalPosA, smoothProgress);
+
+      elapsed += Time.deltaTime;
+      yield return null;
+    }
+
+    // Clean up drag objects
+    Destroy(dragObjectA);
+    Destroy(dragObjectB);
+
+    // Actually swap the tiles in the board
+    SwapTilesImmediately(a, b);
+
+    Debug.Log($"[UI] AnimateAITileSwap: Completed AI swap animation");
+  }
+
+  private GameObject CreateDragObject(Image sourceTile, Vector3 position)
+  {
+    GameObject dragObject = new GameObject("AIDragObject", typeof(RectTransform), typeof(Image));
+    dragObject.transform.SetParent(gridRoot.parent, false);
+
+    var dragImage = dragObject.GetComponent<Image>();
+    dragImage.sprite = sourceTile.sprite;
+    dragImage.color = sourceTile.color;
+    dragImage.raycastTarget = false;
+
+    var dragRectTransform = dragObject.GetComponent<RectTransform>();
+    dragRectTransform.sizeDelta = new Vector2(cellSize, cellSize);
+    dragRectTransform.anchoredPosition = position;
+    dragRectTransform.localScale = Vector3.one * 1.1f; // Slightly larger
+
+    dragObject.transform.SetAsLastSibling();
+
+    return dragObject;
+  }
+
+  // Update board with specific new data
+  private void UpdateBoardWithNewData(int[] newColors, int[] newSpecials)
+  {
+    Debug.Log("[UI] Updating board with new tiles");
+
+    // Update all tiles immediately
+    for (int i = 0; i < newColors.Length && i < tiles.Length; i++)
+    {
+      if (newColors[i] >= 0)
+      {
+        tiles[i].sprite = GetSpriteForColorIndex(newColors[i]);
+        tiles[i].color = Color.white;
+
+        if (newSpecials != null && i < newSpecials.Length && newSpecials[i] > 0)
+        {
+          UpdateSpecialOverlay(i, newSpecials[i]);
+        }
+        else if (specialOverlays[i] != null)
+        {
+          specialOverlays[i].sprite = null;
+          specialOverlays[i].color = Color.clear;
+        }
+      }
+    }
+
+    Debug.Log("[UI] Board update completed");
+  }
+
+  // Store new board data for later use
+  private int[] pendingNewColors;
+  private int[] pendingNewSpecials;
+
+  public void StoreNewBoardData(int[] newColors, int[] newSpecials)
+  {
+    Debug.Log($"[UI] StoreNewBoardData: Storing {newColors?.Length ?? 0} new colors and {newSpecials?.Length ?? 0} new specials");
+    pendingNewColors = newColors != null ? (int[])newColors.Clone() : null;
+    pendingNewSpecials = newSpecials != null ? (int[])newSpecials.Clone() : null;
+    Debug.Log($"[UI] StoreNewBoardData: Stored successfully - pendingNewColors is now " + (pendingNewColors != null ? "not null" : "null"));
+  }
 
   // Test method for tile swap animation
   [ContextMenu("Test Tile Swap Animation")]
@@ -989,15 +1231,6 @@ public class BoardView : MonoBehaviour {
     
     // Start animation with current board state
     AnimateTileSwap(matchedIndices);
-  }
-
-  // Store new board data for later use
-  private int[] pendingNewColors;
-  private int[] pendingNewSpecials;
-
-  public void StoreNewBoardData(int[] newColors, int[] newSpecials) {
-    pendingNewColors = newColors != null ? (int[])newColors.Clone() : null;
-    pendingNewSpecials = newSpecials != null ? (int[])newSpecials.Clone() : null;
   }
 
   // Show only the swap of the 2 tiles (not the full board update)
@@ -1140,8 +1373,8 @@ public class BoardView : MonoBehaviour {
 
   // Drag and drop methods
   private void OnBeginDrag(int x, int y) {
-    if (isAnimating) return; // Don't allow dragging during animations
-    
+    if (IsAnimating()) return; // Don't allow dragging during animations
+
     Debug.Log($"[UI] Begin drag at ({x}, {y})");
     dragStart = new Vector2Int(x, y);
     isDragging = true;
@@ -1428,8 +1661,14 @@ public class BoardView : MonoBehaviour {
 
   // Call this after animation completes to update the board with falling animation
   private void UpdateBoardAfterAnimation() {
+    Debug.Log("[UI] UpdateBoardAfterAnimation called - pendingNewColors is " + (pendingNewColors != null ? "not null" : "null"));
     if (pendingNewColors != null) {
+      Debug.Log("[UI] Starting AnimateTilesFalling coroutine");
       StartCoroutine(AnimateTilesFalling());
+    }
+    else
+    {
+      Debug.LogWarning("[UI] UpdateBoardAfterAnimation: No pending new colors to update with!");
     }
   }
 
@@ -1457,8 +1696,8 @@ public class BoardView : MonoBehaviour {
 
   // Animate tiles falling from above
   private IEnumerator AnimateTilesFalling() {
-    Debug.Log("[UI] Updating board with new tiles");
-    
+    Debug.Log("[UI] AnimateTilesFalling: Starting board update with " + (pendingNewColors?.Length ?? 0) + " new colors");
+
     // Update all tiles immediately
     for (int i = 0; i < pendingNewColors.Length && i < tiles.Length; i++) {
       if (pendingNewColors[i] >= 0) {
@@ -1477,9 +1716,9 @@ public class BoardView : MonoBehaviour {
     // Clear pending data
     pendingNewColors = null;
     pendingNewSpecials = null;
-    
-    Debug.Log("[UI] Board update completed");
-    
+
+    Debug.Log("[UI] AnimateTilesFalling: Board update completed");
+
     yield break;
   }
 }
