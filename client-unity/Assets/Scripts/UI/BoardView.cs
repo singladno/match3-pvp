@@ -67,6 +67,9 @@ public class BoardView : MonoBehaviour {
   private Vector2Int? dragDirection = null; // Direction of the drag
   private float dragThreshold = 20f; // Minimum distance to start dragging
   private float currentDragDistance = 0f; // Store the current drag distance
+  private Image neighborTile = null; // The tile that will be swapped
+  private Vector3 neighborOriginalPosition; // Store neighbor's original position
+  private Coroutine neighborSlideCoroutine = null; // Animation coroutine for neighbor sliding
 
   void EnsureGrid(int W, int H) {
     if (tiles != null && w==W && h==H) return;
@@ -1149,20 +1152,54 @@ public class BoardView : MonoBehaviour {
     int index = y * Width + x;
     if (index >= 0 && index < tiles.Length) {
       draggedTile = tiles[index];
-      
+
+      // Make the original tile invisible during drag
+      draggedTile.color = new Color(draggedTile.color.r, draggedTile.color.g, draggedTile.color.b, 0f);
+
+      // Also make the special overlay invisible if it exists
+      Image specialOverlay = specialOverlays[index];
+      if (specialOverlay != null && specialOverlay.sprite != null)
+      {
+        specialOverlay.color = new Color(specialOverlay.color.r, specialOverlay.color.g, specialOverlay.color.b, 0f);
+      }
+
       // Create a drag object that follows the mouse
       dragObject = new GameObject("DragObject", typeof(RectTransform), typeof(Image));
       dragObject.transform.SetParent(gridRoot.parent, false); // Parent to canvas, not grid
       
       var dragImage = dragObject.GetComponent<Image>();
       dragImage.sprite = draggedTile.sprite;
-      dragImage.color = draggedTile.color;
+      dragImage.color = new Color(draggedTile.color.r, draggedTile.color.g, draggedTile.color.b, 1f); // Full opacity
       dragImage.raycastTarget = false; // Don't block raycasts
       
       var dragRectTransform = dragObject.GetComponent<RectTransform>();
       dragRectTransform.sizeDelta = new Vector2(cellSize, cellSize);
       dragRectTransform.localScale = Vector3.one * 1.1f; // Slightly larger
-      
+
+      // If there's a special overlay, create a second drag object for it
+      if (specialOverlay != null && specialOverlay.sprite != null)
+      {
+        GameObject specialDragObject = new GameObject("SpecialDragObject", typeof(RectTransform), typeof(Image));
+        specialDragObject.transform.SetParent(gridRoot.parent, false);
+
+        var specialDragImage = specialDragObject.GetComponent<Image>();
+        specialDragImage.sprite = specialOverlay.sprite;
+        specialDragImage.color = new Color(specialOverlay.color.r, specialOverlay.color.g, specialOverlay.color.b, 1f);
+        specialDragImage.raycastTarget = false;
+
+        var specialDragRectTransform = specialDragObject.GetComponent<RectTransform>();
+        specialDragRectTransform.sizeDelta = new Vector2(cellSize, cellSize);
+        specialDragRectTransform.localScale = Vector3.one * 1.1f;
+
+        // Position it at the same position as the main drag object
+        specialDragRectTransform.anchoredPosition = dragRectTransform.anchoredPosition;
+        specialDragObject.transform.SetAsLastSibling(); // Bring to front
+
+        // Store reference to special drag object
+        dragObject.name = "DragObject_WithSpecial";
+        specialDragObject.transform.SetParent(dragObject.transform, false); // Parent to main drag object
+      }
+
       // Position it at the same screen position as the original tile
       Vector3 screenPos = RectTransformUtility.WorldToScreenPoint(Camera.main, draggedTile.rectTransform.position);
       Vector2 localPos;
@@ -1232,6 +1269,67 @@ public class BoardView : MonoBehaviour {
       
       // Store the current drag distance for the 50% threshold check
       currentDragDistance = Vector2.Distance(newPos, originalPos);
+
+      // Check if we've reached the 50% threshold and should show the swap preview
+      float dragMaxDistance = cellSize + spacing;
+      float minRequiredDistance = dragMaxDistance * 0.5f; // 50% threshold
+
+      if (dragDirection != null && currentDragDistance >= minRequiredDistance)
+      {
+        // Show swap preview - move neighbor tile to original position
+        if (neighborTile == null)
+        {
+          // Calculate the neighbor position
+          Vector2Int neighborPos = dragStart.Value + new Vector2Int(
+            dragDirection.Value.x != 0 ? dragDirection.Value.x : 0,
+            dragDirection.Value.y != 0 ? -dragDirection.Value.y : 0 // Convert screen Y to grid Y
+          );
+
+          // Check if neighbor position is valid
+          if (neighborPos.x >= 0 && neighborPos.x < Width && neighborPos.y >= 0 && neighborPos.y < Height)
+          {
+            int neighborIndex = neighborPos.y * Width + neighborPos.x;
+            if (neighborIndex >= 0 && neighborIndex < tiles.Length)
+            {
+              neighborTile = tiles[neighborIndex];
+              neighborOriginalPosition = neighborTile.rectTransform.anchoredPosition;
+
+              // Animate neighbor tile sliding to the original position
+              if (neighborSlideCoroutine != null)
+              {
+                StopCoroutine(neighborSlideCoroutine);
+              }
+              neighborSlideCoroutine = StartCoroutine(AnimateNeighborSlide(
+                neighborTile,
+                neighborOriginalPosition,
+                draggedTile.rectTransform.anchoredPosition,
+                0.15f // Quick animation
+              ));
+              Debug.Log($"[UI] Showing swap preview: neighbor sliding to original position");
+            }
+          }
+        }
+      }
+      else
+      {
+        // Reset swap preview if we're below threshold
+        if (neighborTile != null)
+        {
+          // Animate neighbor tile sliding back to original position
+          if (neighborSlideCoroutine != null)
+          {
+            StopCoroutine(neighborSlideCoroutine);
+          }
+          neighborSlideCoroutine = StartCoroutine(AnimateNeighborSlide(
+            neighborTile,
+            neighborTile.rectTransform.anchoredPosition,
+            neighborOriginalPosition,
+            0.15f // Quick animation
+          ));
+          neighborTile = null;
+          Debug.Log($"[UI] Hiding swap preview: neighbor sliding back to original position");
+        }
+      }
     }
   }
 
@@ -1245,7 +1343,37 @@ public class BoardView : MonoBehaviour {
       Destroy(dragObject);
       dragObject = null;
     }
-    
+
+    // Restore the original tile's visibility
+    if (draggedTile != null)
+    {
+      draggedTile.color = new Color(draggedTile.color.r, draggedTile.color.g, draggedTile.color.b, 1f);
+
+      // Also restore the special overlay visibility if it exists
+      int draggedIndex = dragStart.Value.y * Width + dragStart.Value.x;
+      if (draggedIndex >= 0 && draggedIndex < specialOverlays.Length)
+      {
+        Image specialOverlay = specialOverlays[draggedIndex];
+        if (specialOverlay != null && specialOverlay.sprite != null)
+        {
+          specialOverlay.color = new Color(specialOverlay.color.r, specialOverlay.color.g, specialOverlay.color.b, 1f);
+        }
+      }
+    }
+
+    // Reset neighbor tile position if it was moved for preview
+    if (neighborTile != null)
+    {
+      // Stop any ongoing animation and instantly reset position
+      if (neighborSlideCoroutine != null)
+      {
+        StopCoroutine(neighborSlideCoroutine);
+        neighborSlideCoroutine = null;
+      }
+      neighborTile.rectTransform.anchoredPosition = neighborOriginalPosition;
+      neighborTile = null;
+    }
+
     // Check if we have a valid drag direction and sufficient distance
     if (dragDirection != null) {
       // Convert screen drag direction to grid direction
@@ -1303,6 +1431,28 @@ public class BoardView : MonoBehaviour {
     if (pendingNewColors != null) {
       StartCoroutine(AnimateTilesFalling());
     }
+  }
+
+  // Animate neighbor tile sliding to swap position
+  private IEnumerator AnimateNeighborSlide(Image tile, Vector3 fromPos, Vector3 toPos, float duration = 0.2f)
+  {
+    float elapsed = 0f;
+
+    while (elapsed < duration)
+    {
+      elapsed += Time.deltaTime;
+      float t = elapsed / duration;
+
+      // Use smooth curve for natural movement
+      float smoothT = Mathf.SmoothStep(0f, 1f, t);
+
+      tile.rectTransform.anchoredPosition = Vector3.Lerp(fromPos, toPos, smoothT);
+
+      yield return null;
+    }
+
+    // Ensure final position is exact
+    tile.rectTransform.anchoredPosition = toPos;
   }
 
   // Animate tiles falling from above
