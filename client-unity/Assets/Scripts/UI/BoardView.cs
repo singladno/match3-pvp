@@ -1026,6 +1026,12 @@ public class BoardView : MonoBehaviour {
     return isProcessingAnimationQueue || animationQueue.Count > 0;
   }
 
+  // Check if we have pending board data that needs to be applied
+  public bool HasPendingBoardData()
+  {
+    return pendingNewColors != null;
+  }
+
   private IEnumerator ProcessAnimationQueue()
   {
     isProcessingAnimationQueue = true;
@@ -1050,12 +1056,23 @@ public class BoardView : MonoBehaviour {
         yield return StartCoroutine(SimpleTileSwapAnimation(request.matchedIndices, request.newColors, request.newSpecials));
       }
 
+      // Update board after each animation completes (for cascading waves)
+      // The board data is already stored in the animation request, so we don't need to check HasPendingBoardData
+      Debug.Log("[UI] ProcessAnimationQueue: Animation completed, board should be updated by the animation");
+
       // Small delay between animations
       yield return new WaitForSeconds(0.2f);
     }
 
     isProcessingAnimationQueue = false;
     Debug.Log("[UI] ProcessAnimationQueue: Finished processing all animations");
+
+    // Final board update after all animations complete
+    if (pendingNewColors != null)
+    {
+      Debug.Log("[UI] ProcessAnimationQueue: Final board update after animations complete");
+      UpdateBoardAfterAnimation();
+    }
   }
 
   private IEnumerator SimpleTileSwapAnimation(int[] matchedIndices, int[] newColors = null, int[] newSpecials = null)
@@ -1122,8 +1139,34 @@ public class BoardView : MonoBehaviour {
     yield return new WaitForSeconds(0.1f); // Brief pause after fade
 
     // Step 3: Update board with new colors AFTER animation completes
-    // Always use the pending data to ensure proper timing
-    UpdateBoardAfterAnimation();
+    if (newColors != null)
+    {
+      Debug.Log($"[UI] SimpleTileSwapAnimation: Updating board with {newColors.Length} new colors immediately");
+      // Update board immediately with the provided data
+      for (int i = 0; i < newColors.Length && i < tiles.Length; i++)
+      {
+        if (newColors[i] >= 0)
+        {
+          tiles[i].sprite = GetSpriteForColorIndex(newColors[i]);
+          tiles[i].color = Color.white;
+
+          if (newSpecials != null && i < newSpecials.Length && newSpecials[i] > 0)
+          {
+            UpdateSpecialOverlay(i, newSpecials[i]);
+          }
+          else if (specialOverlays[i] != null)
+          {
+            specialOverlays[i].sprite = null;
+            specialOverlays[i].color = Color.clear;
+          }
+        }
+      }
+    }
+    else
+    {
+      // Fallback to using pending data
+      UpdateBoardAfterAnimation();
+    }
   }
 
   private IEnumerator AISwapAnimation(Vector2Int a, Vector2Int b, int[] matchedIndices, int[] newColors = null, int[] newSpecials = null)

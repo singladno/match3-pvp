@@ -160,6 +160,15 @@ public class ColyseusConnector : MonoBehaviour {
       Debug.Log($"[NET] Server sent {matchedIndices.Length} removed indices: [{string.Join(", ", matchedIndices)}]");
       Debug.Log($"[NET] m.removedIndices is null: {m.removedIndices == null}");
 
+      // Debug: Log the coordinates for each removed index
+      for (int i = 0; i < matchedIndices.Length; i++)
+      {
+        int index = matchedIndices[i];
+        int x = index % w;
+        int y = index / w;
+        Debug.Log($"[NET] AI wave {m.wave} - Removed tile {i}: index {index} -> coordinates ({x}, {y})");
+      }
+
       // If server didn't send removedIndices, use the stored board state to find matched tiles
       if (matchedIndices.Length == 0)
       {
@@ -186,7 +195,7 @@ public class ColyseusConnector : MonoBehaviour {
         Debug.Log($"[NET] Simple removal detection for AI wave {m.wave}: Found {matchIndex} removed tiles: [{string.Join(", ", matchedIndices)}]");
       }
 
-      // Store the new board data for later
+      // Store the new board data for this wave
       boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
 
       // For AI moves, show swap animation only for the first wave
@@ -324,6 +333,10 @@ public class ColyseusConnector : MonoBehaviour {
       {
         Debug.Log("[NET] No animations running, updating board immediately from MoveSummary");
         boardView.UpdateBoardAfterAnimation();
+      }
+      else
+      {
+        Debug.Log("[NET] Animations are running, board update will be handled by animation completion");
       }
     }
     

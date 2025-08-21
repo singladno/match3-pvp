@@ -402,6 +402,13 @@ export class MatchRoom extends Colyseus.Room {
         (coord: any) => coord.y * cfg.size.w + coord.x
       );
 
+      // Debug logging for removed coordinates
+      console.log(
+        `[AI] Wave ${i + 1} removed coordinates:`,
+        wave.removed.map((c: any) => `(${c.x},${c.y})`)
+      );
+      console.log(`[AI] Wave ${i + 1} removed indices:`, removedIndices);
+
       this.broadcast("BoardUpdate", {
         wave: i + 1,
         removed: wave.removed.length,
@@ -413,8 +420,8 @@ export class MatchRoom extends Colyseus.Room {
         size: cfg.size,
         hash: waveHash,
         // Add AI swap coordinates for the first wave
-        aiSwapA: i === 0 ? bestMove.a : undefined,
-        aiSwapB: i === 0 ? bestMove.b : undefined,
+        aiSwapA: i === 0 ? bestMove.a : null,
+        aiSwapB: i === 0 ? bestMove.b : null,
       });
     }
     
