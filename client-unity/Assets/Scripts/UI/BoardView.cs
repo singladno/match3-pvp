@@ -1039,11 +1039,13 @@ public class BoardView : MonoBehaviour {
       // Process this animation
       if (request.isAISwap && request.swapA.HasValue && request.swapB.HasValue)
       {
+        Debug.Log($"[UI] ProcessAnimationQueue: Processing AI swap animation from ({request.swapA.Value.x},{request.swapA.Value.y}) to ({request.swapB.Value.x},{request.swapB.Value.y})");
         // AI swap animation - show swap first, then match removal
         yield return StartCoroutine(AISwapAnimation(request.swapA.Value, request.swapB.Value, request.matchedIndices, request.newColors, request.newSpecials));
       }
       else
       {
+        Debug.Log("[UI] ProcessAnimationQueue: Processing regular match removal animation");
         // Regular match removal animation
         yield return StartCoroutine(SimpleTileSwapAnimation(request.matchedIndices, request.newColors, request.newSpecials));
       }
@@ -1122,13 +1124,25 @@ public class BoardView : MonoBehaviour {
       yield break;
     }
 
+    Debug.Log($"[UI] AnimateAITileSwap: Creating drag objects for tiles at indices {indexA} and {indexB}");
+
     // Store original positions
     Vector3 originalPosA = tileA.rectTransform.anchoredPosition;
     Vector3 originalPosB = tileB.rectTransform.anchoredPosition;
 
+    Debug.Log($"[UI] AnimateAITileSwap: Original positions - A: {originalPosA}, B: {originalPosB}");
+
+    // Hide the original tiles during animation
+    Color originalColorA = tileA.color;
+    Color originalColorB = tileB.color;
+    tileA.color = new Color(originalColorA.r, originalColorA.g, originalColorA.b, 0f); // Transparent
+    tileB.color = new Color(originalColorB.r, originalColorB.g, originalColorB.b, 0f); // Transparent
+
     // Create drag objects for the swap animation
     GameObject dragObjectA = CreateDragObject(tileA, originalPosA);
     GameObject dragObjectB = CreateDragObject(tileB, originalPosB);
+
+    Debug.Log($"[UI] AnimateAITileSwap: Created drag objects, starting animation");
 
     // Animate the swap
     float duration = 0.5f;
@@ -1151,9 +1165,15 @@ public class BoardView : MonoBehaviour {
       yield return null;
     }
 
+    Debug.Log($"[UI] AnimateAITileSwap: Animation completed, cleaning up drag objects");
+
     // Clean up drag objects
     Destroy(dragObjectA);
     Destroy(dragObjectB);
+
+    // Restore original tiles' visibility
+    tileA.color = originalColorA;
+    tileB.color = originalColorB;
 
     // Actually swap the tiles in the board
     SwapTilesImmediately(a, b);
@@ -1164,11 +1184,13 @@ public class BoardView : MonoBehaviour {
   private GameObject CreateDragObject(Image sourceTile, Vector3 position)
   {
     GameObject dragObject = new GameObject("AIDragObject", typeof(RectTransform), typeof(Image));
-    dragObject.transform.SetParent(gridRoot.parent, false);
+    dragObject.transform.SetParent(gridRoot, false);
 
     var dragImage = dragObject.GetComponent<Image>();
     dragImage.sprite = sourceTile.sprite;
-    dragImage.color = sourceTile.color;
+    // Make sure the drag object is fully visible (alpha = 1)
+    Color dragColor = sourceTile.color;
+    dragImage.color = new Color(dragColor.r, dragColor.g, dragColor.b, 1f);
     dragImage.raycastTarget = false;
 
     var dragRectTransform = dragObject.GetComponent<RectTransform>();

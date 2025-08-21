@@ -49,6 +49,8 @@ namespace NetDto {
     public int[] boardSpecials; // NEW: special tile types
     public Size size;
     public string hash;
+    public Coord aiSwapA; // NEW: AI swap coordinates (only for AI moves)
+    public Coord aiSwapB; // NEW: AI swap coordinates (only for AI moves)
   }
 
   [Serializable] public class MoveSummaryMsg {

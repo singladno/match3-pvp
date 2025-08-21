@@ -391,7 +391,7 @@ export class MatchRoom extends Colyseus.Room {
       
       console.log(`[AI] BoardUpdate wave=${i + 1} removed=${wave.removed.length} specials=${wave.createdSpecials.length} totalScoreDelta=${wave.scoreDelta} hash=${waveHash}`);
       
-      this.broadcast('BoardUpdate', {
+      this.broadcast("BoardUpdate", {
         wave: i + 1,
         removed: wave.removed.length,
         specials: wave.createdSpecials.length,
@@ -399,7 +399,10 @@ export class MatchRoom extends Colyseus.Room {
         boardColors: waveColors,
         boardSpecials: waveSpecials,
         size: cfg.size,
-        hash: waveHash
+        hash: waveHash,
+        // Add AI swap coordinates for the first wave
+        aiSwapA: i === 0 ? bestMove.a : undefined,
+        aiSwapB: i === 0 ? bestMove.b : undefined,
       });
     }
     

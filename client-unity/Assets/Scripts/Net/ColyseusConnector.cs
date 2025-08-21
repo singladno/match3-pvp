@@ -127,6 +127,10 @@ public class ColyseusConnector : MonoBehaviour {
     // This prevents excessive animations during cascading matches
     bool shouldAnimate = m.wave == 1 && m.removed > 0;
 
+    // Variables for AI swap animation
+    Vector2Int? aiSwapA = null;
+    Vector2Int? aiSwapB = null;
+
     // For AI moves, we need to show the swap animation too
     // Since we don't know the exact swap coordinates, we'll simulate the swap effect
     // AI moves are detected when we have removed tiles but no stored swap data
@@ -138,54 +142,16 @@ public class ColyseusConnector : MonoBehaviour {
       // Store the current board state before the AI move
       int[] boardBeforeAIMove = boardView.GetCurrentBoardState();
 
-      // First, try to detect which tiles were swapped by comparing board states
-      Vector2Int? aiSwapA = null;
-      Vector2Int? aiSwapB = null;
-
-      // Look for exactly two tiles that changed positions (swapped)
-      List<Vector2Int> changedTiles = new List<Vector2Int>();
-      for (int y = 0; y < h; y++)
+      // For AI moves, use the actual swap coordinates from the server
+      if (m.aiSwapA != null && m.aiSwapB != null)
       {
-        for (int x = 0; x < w; x++)
-        {
-          int index = y * w + x;
-          if (index < boardBeforeAIMove.Length && index < m.boardColors.Length)
-          {
-            if (boardBeforeAIMove[index] >= 0 && m.boardColors[index] >= 0 &&
-                boardBeforeAIMove[index] != m.boardColors[index])
-            {
-              // This tile changed color - it might be part of a swap
-              changedTiles.Add(new Vector2Int(x, y));
-            }
-          }
-        }
-      }
-
-      // If we found exactly 2 changed tiles, they were likely swapped
-      if (changedTiles.Count == 2)
-      {
-        aiSwapA = changedTiles[0];
-        aiSwapB = changedTiles[1];
-
-        // Verify they are adjacent (valid swap)
-        int dx = Mathf.Abs(aiSwapA.Value.x - aiSwapB.Value.x);
-        int dy = Mathf.Abs(aiSwapA.Value.y - aiSwapB.Value.y);
-        bool isAdjacent = (dx == 1 && dy == 0) || (dx == 0 && dy == 1);
-
-        if (isAdjacent)
-        {
-          Debug.Log($"[NET] AI swap detected: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
-        }
-        else
-        {
-          Debug.Log($"[NET] AI swap detected but tiles are not adjacent - ignoring");
-          aiSwapA = null;
-          aiSwapB = null;
-        }
+        aiSwapA = new Vector2Int(m.aiSwapA.x, m.aiSwapA.y);
+        aiSwapB = new Vector2Int(m.aiSwapB.x, m.aiSwapB.y);
+        Debug.Log($"[NET] AI swap coordinates from server: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
       }
       else
       {
-        Debug.Log($"[NET] Could not detect AI swap - found {changedTiles.Count} changed tiles");
+        Debug.Log("[NET] No AI swap coordinates from server");
       }
 
       // Use the actual removed indices from the server if available
@@ -301,9 +267,18 @@ public class ColyseusConnector : MonoBehaviour {
       
       // Store the new board data for later
       boardView.StoreNewBoardData(m.boardColors, m.boardSpecials);
-      
-      // Start the fade animation for matched tiles first
-      boardView.AnimateTileSwap(matchedIndices);
+
+      // If we detected a swap, show the swap animation first
+      if (aiSwapA.HasValue && aiSwapB.HasValue)
+      {
+        Debug.Log($"[NET] Showing AI swap animation: ({aiSwapA.Value.x},{aiSwapA.Value.y}) <-> ({aiSwapB.Value.x},{aiSwapB.Value.y})");
+        boardView.AnimateAISwap(aiSwapA.Value, aiSwapB.Value, matchedIndices);
+      }
+      else
+      {
+        // Fallback to regular match removal animation
+        boardView.AnimateTileSwap(matchedIndices);
+      }
 
       // Clear the stored swap data after the first wave
       boardBeforeSwap = null;
